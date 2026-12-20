@@ -1,0 +1,18 @@
+include:
+  - docker-compose.yml
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # Change this to your domain
+    command: caddy reverse-proxy --from opencaster.example.com --to opencaster:80
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy:/data
+
+volumes:
+  caddy:
