@@ -1,0 +1,36 @@
+{
+  "name": "opencaster-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenCaster in the browser: the original Python core on Pyodide, wands over Web Bluetooth",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "prepare-core": "node scripts/prepare.mjs",
+    "predev": "npm run prepare-core",
+    "dev": "vite",
+    "prebuild": "npm run prepare-core",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "pretest": "npm run prepare-core",
+    "test": "node --test tests/core.test.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs",
+    "update-core": "node scripts/update-core.mjs"
+  },
+  "dependencies": {
+    "@zip.js/zip.js": "2.28.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@types/web-bluetooth": "0.0.22",
+    "playwright-core": "1.66.1",
+    "pyodide": "314.0.8",
+    "svelte": "5.62.0",
+    "svelte-check": "4.8.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}

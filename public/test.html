@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wand test</title>
+  <link rel="icon" href="./icons/icon-192.png" />
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { min-height: 100dvh; padding: 16px; background: #120b27; color: #ede9fb; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 1100px; margin: auto; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+    header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+    h1 { font-size: 1.4rem; color: #e6c46f; } h2 { font-size: 1rem; margin-bottom: 8px; }
+    #state { flex: 1; color: #b3a9d3; }
+    button, a { font: inherit; color: inherit; }
+    button { min-height: 42px; padding: 0 16px; border: 1px solid #55487f; border-radius: 10px; background: #2c2050; cursor: pointer; }
+    button:hover { background: #3a2b68; } button:disabled { opacity: 0.45; cursor: default; }
+    #connect { background: #e6c46f; color: #1b1230; border: 0; font-weight: 600; }
+    section { padding: 14px; border: 1px solid #3a2f61; border-radius: 14px; background: #1b1235; }
+    #pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    #pads div { padding: 16px 4px; text-align: center; border: 2px solid #55487f; border-radius: 12px; color: #b3a9d3; }
+    #pads .on { background: #5eead4; border-color: #5eead4; color: #10241f; font-weight: 700; }
+    canvas { display: block; width: 100%; height: min(58dvh, 520px); border-radius: 10px; background: #0d0820; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; } .stack { display: grid; gap: 14px; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; } dt { color: #b3a9d3; } dd { text-align: right; font-variant-numeric: tabular-nums; }
+    p { color: #b3a9d3; font-size: 0.9rem; margin-top: 8px; }
+    pre { height: 220px; overflow: auto; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+    @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } canvas { height: 44dvh; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Wand test</h1>
+    <span id="state" role="status">Not connected</span>
+    <button id="connect">Connect</button>
+    <button id="disconnect" disabled>Disconnect</button>
+    <a href="./">Back to OpenCaster</a>
+  </header>
+
+  <section>
+    <div id="pads" role="group" aria-label="Pads"><div>Pad 1</div><div>Pad 2</div><div>Pad 3</div><div>Pad 4</div></div>
+    <canvas aria-label="Wand movement"></canvas>
+    <p>The line follows the tip of the wand all the time. It turns gold while all four pads are held.</p>
+  </section>
+
+  <div class="stack">
+    <section>
+      <dl>
+        <dt>Connected for</dt><dd id="time">–</dd>
+        <dt>Battery</dt><dd id="battery">–</dd>
+        <dt>Motion packets</dt><dd id="rate">–</dd>
+        <dt>Last pad change</dt><dd id="last">–</dd>
+      </dl>
+    </section>
+    <section id="actions">
+      <h2>Send to the wand</h2>
+      <div class="row">
+        <button data-send="buzz">Vibrate</button>
+        <button data-send="light">Light</button>
+        <button data-send="recalibrate">Recalibrate pads</button>
+        <button data-send="padsOn">Pads on (official app)</button>
+        <button data-send="motionOff">Motion off</button>
+        <button data-send="motionOn">Motion on</button>
+        <button data-send="read">Read pad settings</button>
+        <button data-send="normal">Pads 5/8</button>
+        <button data-send="stiff">Pads 7/10 (OpenCaster)</button>
+        <button data-send="setup">Full OpenCaster setup</button>
+      </div>
+      <p>Connecting only turns on motion. Nothing here is sent until you press it.</p>
+      <p>Before recalibrating, lay the wand down and take your hands off it. Leave it until the log says it's done.</p>
+    </section>
+    <section>
+      <div class="row" style="justify-content: space-between; align-items: center"><h2>Log</h2><button id="copy">Copy log</button></div>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+  const SERVICE = '57420001-587e-48a0-974c-544d6163c577', WRITE = '57420002-587e-48a0-974c-544d6163c577',
+    NOTIFY = '57420003-587e-48a0-974c-544d6163c577';
+  const $ = (id) => document.getElementById(id);
+  const pads = [...document.querySelectorAll('#pads div')], actions = [...document.querySelectorAll('[data-send]')];
+  const thresholds = (low, high) => [0, 4, 1, 5, 2, 6, 3, 7].map((i) => [0xdc, i, i < 4 ? low : high]);
+  const reads = [0, 4, 1, 5, 2, 6, 3, 7].map((i) => [0xdd, i]);
+  const light = (r, g, b, ms) => [0x68, ...[0, 1, 2, 3].flatMap((group) => [0x22, group, r, g, b, ms & 255, ms >> 8])];
+  const COMMANDS = {
+    buzz: [[0x60], [0x68, 0x50, 100, 0]],
+    light: [[0x60], light(94, 234, 212, 300), [0x60], light(0, 0, 0, 1500)],
+    recalibrate: [[0xfe, 0x55, 0xaa], [0xfb]],      // FACTORY_UNLOCK, BUTTON_CALIBRATION_BASELINE
+    padsOn: [[0x10, 0x01]],
+    motionOff: [[0x31]],
+    motionOn: [[0x31], [0x30, 0x00, 0x80]],
+    read: reads,
+    normal: thresholds(5, 8),
+    stiff: thresholds(7, 10),
+    setup: [[0x00], [0x08], [0x09], [0x0e, 2], [0x0e, 4], [0x0e, 8], [0x0e, 9], [0x0e, 1], ...reads, ...thresholds(7, 10), ...reads],
+  };
+
+  let device = null, write = null, queue = Promise.resolve(), since = 0, mask = 0, padAt = 0, packets = 0;
+  let trail = [], at = [0, 0], up = null, bias = [0, 0, 0];
+
+  // ── log ──────────────────────────────────────────────────────────────────
+  const lines = [];
+  const log = (text) => {
+    lines.push(`${since ? ((performance.now() - since) / 1000).toFixed(2).padStart(7) : '      –'}  ${text}`);
+    $('log').textContent = lines.slice(-300).join('\n');
+    $('log').scrollTop = $('log').scrollHeight;
+  };
+  const state = (text) => { $('state').textContent = text; };
+  $('copy').onclick = async () => { await navigator.clipboard.writeText([navigator.userAgent, ...lines].join('\n')); $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy log'; }, 1500); };
+
+  // ── wand ─────────────────────────────────────────────────────────────────
+  const send = (bytes) => (queue = queue.then(() => write?.writeValueWithResponse(Uint8Array.from(bytes)))
+    .catch((e) => log(`sending ${bytes[0].toString(16)} failed: ${e.message}`)));
+
+  function received(v) {
+    const op = v.getUint8(0);
+    if (op === 0x2c) { packets++; motion(v); }
+    else if (op === 0x10) setPads(v.getUint8(1) & 15);
+    else if (op === 0x01 || op === 0x02) { void send([0x01]); log('keepalive answered'); }
+    else if (op === 0x24) log(`wand recognised ${new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset + 4, v.getUint8(3)))}`);
+    else if (op === 0xdd) log(`pad threshold ${v.getUint8(1)} = ${v.getUint8(2)}`);
+    else if (op === 0xfb) log('pads recalibrated');
+    else log(`received ${[...new Uint8Array(v.buffer, v.byteOffset, v.byteLength)].map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
+  }
+  const heard = (e) => received(e.target.value);
+  function setPads(m, quiet) {
+    mask = m;
+    pads.forEach((el, i) => el.classList.toggle('on', !!(m >> i & 1)));
+    if (quiet) return;
+    padAt = performance.now();
+    log(`pads ${[0, 1, 2, 3].map((i) => (m >> i & 1 ? '●' : '○')).join(' ')}`);
+  }
+  function closed() {
+    write = null; since = 0; padAt = 0;
+    setPads(0, true);
+    state('Not connected');
+    buttons();
+  }
+  function buttons() {
+    $('connect').disabled = !!device?.gatt.connected; $('disconnect').disabled = !device?.gatt.connected;
+    for (const b of actions) b.disabled = !write;
+  }
+
+  $('connect').onclick = async () => {
+    try {
+      const picked = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'MCW' }], optionalServices: [SERVICE, 'battery_service'] });
+      if (picked !== device) picked.addEventListener('gattserverdisconnected', () => { log('disconnected'); closed(); });
+      device = picked;
+      state(`Connecting to ${device.name}…`);
+      const gatt = await device.gatt.connect();
+      since = performance.now();
+      queue = Promise.resolve(); trail = []; at = [0, 0]; up = null; bias = [0, 0, 0];
+      log(`connected to ${device.name}`);
+      const chars = Object.fromEntries((await (await gatt.getPrimaryService(SERVICE)).getCharacteristics()).map((c) => [c.uuid, c]));
+      chars[NOTIFY].addEventListener('characteristicvaluechanged', heard);
+      await chars[NOTIFY].startNotifications();
+      write = chars[WRITE];
+      await send([0x31]); await send([0x30, 0x00, 0x80]);
+      log('motion turned on');
+      state(`Connected to ${device.name}`);
+      buttons();
+      const battery = (await (await gatt.getPrimaryService('battery_service')).getCharacteristics())[0];
+      queue = queue.then(() => battery.readValue()).then((v) => { $('battery').textContent = `${v.getUint8(0)}%`; }).catch(() => {});
+    } catch (e) {
+      if (e.name === 'NotFoundError') return;                  // the list was closed
+      log(`connecting failed: ${e.message}`); state(`Couldn't connect: ${e.message}`);
+      device?.gatt.disconnect();
+    }
+    buttons();
+  };
+  $('disconnect').onclick = async () => { await send([0x31]); device.gatt.disconnect(); };
+  for (const b of actions) b.onclick = () => { log(`sent: ${b.textContent}`); for (const c of COMMANDS[b.dataset.send]) void send(c); };
+  if (!navigator.bluetooth) { state('This browser has no Web Bluetooth, or the page isn\'t on https or localhost'); $('connect').disabled = true; }
+
+  // ── movement ─────────────────────────────────────────────────────────────
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((x) => x / n); };
+  function motion(v) {
+    for (let i = 0; i < v.getUint8(3); i++) {
+      const s = [0, 1, 2, 3, 4, 5].map((k) => v.getInt16(4 + i * 12 + k * 2, true));
+      const accel = s.slice(3).map((x) => x / 2048);
+      let gyro = s.slice(0, 3).map((x) => x * 0.0625);         // degrees per second
+      up = up ? up.map((x, k) => x + (accel[k] - x) * 0.02) : accel;
+      if (Math.hypot(...gyro.map((x, k) => x - bias[k])) < 4) bias = bias.map((x, k) => x + (gyro[k] - x) * 0.01);
+      gyro = gyro.map((x, k) => x - bias[k]);
+      const u = unit(up), right = unit([u[2], 0, -u[0]]);      // the tip points along +y: right = y × up
+      at = [at[0] - dot(gyro, u) / 220, at[1] + dot(gyro, right) / 220];
+    }
+    trail.push([...at, mask === 15, performance.now()]);
+  }
+
+  const canvas = document.querySelector('canvas'), c = canvas.getContext('2d'), KEEP_MS = 4000;
+  let view = [0, 0];
+  function draw(now) {
+    requestAnimationFrame(draw);
+    const dpr = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    while (trail.length > 1 && now - trail[0][3] > KEEP_MS) trail.shift();
+    // ±35° around a centre that drifts after the wand, so it never leaves the picture for long
+    view = view.map((x, k) => x + (at[k] - x) * (Math.abs(at[k] - x) > 30 ? 0.12 : 0.008));
+    const k = Math.min(w, h) / 70, xy = (p) => [w / 2 + (p[0] - view[0]) * k, h / 2 - (p[1] - view[1]) * k];
+    c.lineCap = 'round'; c.lineWidth = 4;
+    for (let i = 1; i < trail.length; i++) {
+      c.globalAlpha = Math.max(0, 1 - (now - trail[i][3]) / KEEP_MS);
+      c.strokeStyle = trail[i][2] ? '#e6c46f' : '#8b7bd0';
+      c.beginPath(); c.moveTo(...xy(trail[i - 1])); c.lineTo(...xy(trail[i])); c.stroke();
+    }
+    c.globalAlpha = 1;
+    if (write) { c.fillStyle = mask === 15 ? '#e6c46f' : '#fff'; c.beginPath(); c.arc(...xy(at), 8, 0, 7); c.fill(); }
+  }
+  requestAnimationFrame(draw);
+  setInterval(() => {
+    const s = (t) => `${Math.round((performance.now() - t) / 1000)} s`;
+    $('time').textContent = since ? s(since) : '–';
+    $('rate').textContent = since ? `${packets} per second` : '–';
+    $('last').textContent = padAt ? `${s(padAt)} ago` : since ? 'none yet' : '–';
+    packets = 0;
+  }, 1000);
+</script>
+</body>
+</html>

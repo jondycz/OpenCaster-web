@@ -1,0 +1,10 @@
+services:
+  opencaster:
+    build: .
+    image: opencaster-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    # Uncomment to serve sounds and videos from ./media
+    # volumes:
+    #   - ./media:/srv/media:ro

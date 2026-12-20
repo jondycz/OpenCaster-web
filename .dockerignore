@@ -1,0 +1,15 @@
+.git
+**/.git
+node_modules
+dist
+public/core
+public/pyodide
+test-results
+# The media pack; only spellbook.json is part of the OpenCaster repository
+media
+**/media
+!OpenCaster/media/spellbook.json
+**/*.mp3
+**/*.mp4
+**/*.zip
+OpenCaster/Bluetooth Capture

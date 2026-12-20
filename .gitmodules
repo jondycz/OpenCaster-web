@@ -1,0 +1,3 @@
+[submodule "OpenCaster"]
+	path = OpenCaster
+	url = https://github.com/Blues-Hailfire/OpenCaster
