@@ -261,7 +261,7 @@ class App {
 
   async exportAll() {
     const state = await this.call<Record<string, string>>('export_state');
-    download(buildBackup(state), `opencaster-${new Date().toISOString().slice(0, 10)}.json`);
+    download(await buildBackup(state), `opencaster-${new Date().toISOString().slice(0, 10)}.zip`);
   }
   async exportCasts() {
     const casts = (await this.call<Record<string, string>>('export_state'))['casts/casts.jsonl'];

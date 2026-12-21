@@ -70,7 +70,9 @@ If you already have a reverse proxy with a certificate, point it at port 8080 in
 
 ## Your data
 
-Everything is saved in the browser, so clearing the site's data deletes it. **Settings → Export** saves it all as one JSON file, and **Import…** restores it on any device. Import also takes desktop OpenCaster's `settings.json`, `progress.json`, `wand_profiles.json` and `casts.jsonl`.
+Everything is saved in the browser, so clearing the site's data deletes it. **Settings → Export** saves it all as a zip, and **Import…** restores it on any device.
+
+The zip has the same files as desktop OpenCaster: `settings.json`, `progress.json`, `wand_profiles.json` and `casts.jsonl`. To move to the desktop app, close it and unpack the zip into its folder, which replaces what it has saved. To move from it, import those files here, zipped or one by one.
 
 ## Development
 

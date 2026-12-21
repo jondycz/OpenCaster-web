@@ -61,7 +61,7 @@
 
     <section>
       <h3>Progress and settings</h3>
-      <p class="dim">Everything is saved in this browser only: mastery, wand colours and calibration, {casts} labelled {casts === 1 ? 'cast' : 'casts'} and these settings. Export them as a JSON file to back them up or move them to another device. You can also import the desktop app's own files.</p>
+      <p class="dim">Everything is saved in this browser only: mastery, wand colours and calibration, {casts} labelled {casts === 1 ? 'cast' : 'casts'} and these settings. Export them as a zip to back them up or move them to another device. The zip also works with the desktop app: unpack it into the OpenCaster folder, or import that folder's files here.</p>
       {#if chosen.length}
         <p>Replace what's saved here with <b>{chosen.map((f) => f.name).join(', ')}</b>? This can't be undone.</p>
         <div class="row"><button class="primary" disabled={importing} onclick={doImport}>Replace and restart</button><button disabled={importing} onclick={() => (chosen = [])}>Cancel</button></div>
@@ -71,7 +71,7 @@
       {/if}
       <label class="check"><input type="checkbox" checked={prefs.collect_casts} onchange={(e) => app.setLabelling(e.currentTarget.checked)} />Collect casts for tuning recognition (asks what each one was)</label>
       {#if importError}<p class="error" role="alert">Nothing was changed. {importError}</p>{/if}
-      <input bind:this={input} type="file" multiple hidden accept=".json,.jsonl" onchange={(e) => { importError = ''; chosen = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; }} />
+      <input bind:this={input} type="file" multiple hidden accept=".zip,.json,.jsonl" onchange={(e) => { importError = ''; chosen = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; }} />
     </section>
 
     <section>

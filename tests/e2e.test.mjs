@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
+import { BlobWriter, TextReader, TextWriter, Uint8ArrayReader, ZipReader, ZipWriter } from '@zip.js/zip.js';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 import { BATTERY, NOTIFY, PACKET_MS, SERVICE, WRITE, castPackets, imuPackets, turn } from './fake-wand.mjs';
@@ -264,13 +264,17 @@ test('settings, then everything survives a reload, offline', async () => {
   await page.getByLabel('Hogwarts house').selectOption('Ravenclaw');
   await shot('settings');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()]);
-  assert.match(download.suggestedFilename(), /^opencaster-[\d-]+\.json$/);
-  await download.saveAs(path.join(tmp, 'backup.json'));
-  const saved = JSON.parse(await readFile(path.join(tmp, 'backup.json'), 'utf8'));
-  assert.equal(saved.settings.house, 'Ravenclaw');
-  assert.equal(saved.progress.lumos, 2);
-  assert.equal(saved.casts[0].label, 'Lumos');
-  assert.ok(saved.web_preferences);
+  assert.match(download.suggestedFilename(), /^opencaster-[\d-]+\.zip$/);
+  await download.saveAs(path.join(tmp, 'backup.zip'));
+  // laid out like the desktop app's folder
+  const saved = {};
+  for (const entry of await new ZipReader(new Uint8ArrayReader(await readFile(path.join(tmp, 'backup.zip')))).getEntries()) {
+    saved[entry.filename] = await entry.getData(new TextWriter());
+  }
+  assert.deepEqual(Object.keys(saved).sort(), ['casts/casts.jsonl', 'progress.json', 'settings.json', 'wand_profiles.json', 'web_preferences.json']);
+  assert.equal(JSON.parse(saved['settings.json']).house, 'Ravenclaw');
+  assert.equal(JSON.parse(saved['progress.json']).lumos, 2);
+  assert.equal(JSON.parse(saved['casts/casts.jsonl'].split('\n')[0]).label, 'Lumos');
 
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForTimeout(800);
@@ -299,9 +303,17 @@ test('importing replaces progress; a bad file changes nothing', async () => {
   await ready();
   await nav('Spellbook');
   await see('52 spells, 1 mastered');
+  // the single JSON file that exports used to be
+  const old = path.join(tmp, 'old.json');
+  await writeFile(old, JSON.stringify({ format: 'opencaster-backup', version: 1, progress: { lumos: 12, accio: 10 } }));
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await Promise.all([page.waitForEvent('load'), pickFile(old)]);
+  await ready();
+  await nav('Spellbook');
+  await see('52 spells, 2 mastered');
   // and back to what was exported, casts included
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await Promise.all([page.waitForEvent('load'), pickFile(path.join(tmp, 'backup.json'))]);
+  await Promise.all([page.waitForEvent('load'), pickFile(path.join(tmp, 'backup.zip'))]);
   await ready();
   await nav('Spellbook');
   await see('52 spells, 0 mastered');
