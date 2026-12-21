@@ -2,6 +2,7 @@
 // a zip the user opens. The zip stays in this browser (private file storage); nothing is uploaded.
 import { BlobReader, BlobWriter, TextWriter, ZipReader, configure, type FileEntry } from '@zip.js/zip.js';
 import type { MediaIndex } from './boot';
+import { offline } from './offline.svelte';
 
 configure({ useWebWorkers: false });
 
@@ -31,28 +32,59 @@ function relative(files: string[], root: string) {
 
 // ── mounted on the server ────────────────────────────────────────────────────
 
+interface Listed { path: string; size: number; version: string }
+
 /** List the media folder through nginx's JSON directory index (the dev server speaks it too). */
-async function listServer(dir = ''): Promise<string[] | null> {
+async function listServer(dir = ''): Promise<Listed[] | null> {
   const res = await fetch(`media/${encodePath(dir)}`, { headers: { accept: 'application/json' } });
   if (!res.ok || !res.headers.get('content-type')?.includes('json')) return null;
-  const entries: { name: string; type: string }[] = await res.json();
+  const entries: { name: string; type: string; size?: number; mtime?: string }[] = await res.json();
   const nested = await Promise.all(entries.map(async (e) =>
-    e.type === 'directory' ? (await listServer(`${dir}${e.name}/`)) ?? [] : [dir + e.name]));
+    e.type === 'directory' ? (await listServer(`${dir}${e.name}/`)) ?? []
+      : [{ path: dir + e.name, size: e.size ?? 0, version: `${e.size} ${e.mtime}` }]));
   return nested.flat();
 }
 
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 
 async function serverMedia(): Promise<MediaSource | null> {
-  let files: string[];
-  try { files = ((await listServer()) ?? []).filter(usable); } catch { return null; }
-  if (!files.length) return null;                            // nothing mounted
-  const root = rootOf(files);
+  let listed: Listed[] | null;
+  try { listed = await listServer(); } catch { return null; }
+  const files = (listed ?? []).filter((f) => usable(f.path));
+  if (!files.length) {
+    if (listed) await offline.open([]);                      // no longer mounted: free the space
+    return null;
+  }
+  const root = rootOf(files.map((f) => f.path));
   const url = (path: string) => `media/${encodePath(root + path)}`;
-  const inside = relative(files, root);
+  const inside = relative(files.map((f) => f.path), root);
   const spellbook = inside.includes('spellbook.json')
     ? await fetch(url('spellbook.json')).then((r) => (r.ok ? r.text() : null)).catch(() => null) : null;
-  return { kind: 'server', index: { files: inside, spellbook }, url: async (path) => url(path) };
+  const media = new Map(files.filter((f) => f.path.startsWith(root) && isMedia(f.path))
+    .map((f) => [f.path.slice(root.length), { url: url(f.path.slice(root.length)), size: f.size, version: f.version }]));
+  await offline.open([...media.values()]).catch((e) => console.warn('offline media unavailable', e));
+  const kept = blobUrls(async (path) => { const f = media.get(path); return f ? offline.read(f) : null; });
+  return { kind: 'server', index: { files: inside, spellbook }, url: async (path) => (await kept(path)) ?? url(path) };
+}
+
+/** URLs for files read from this browser's storage. Only the most recently used ones stay in memory. */
+function blobUrls(read: (path: string) => Promise<Blob | null>) {
+  const urls = new Map<string, Promise<string | null>>();
+  return async (path: string): Promise<string | null> => {
+    let url = urls.get(path);
+    urls.delete(path);
+    url ??= read(path).then((blob) => blob && URL.createObjectURL(blob))
+      .catch((e) => { console.warn(`cannot read ${path}`, e); return null; });
+    urls.set(path, url);
+    if (urls.size > 40) {
+      const [oldest, old] = urls.entries().next().value!;
+      urls.delete(oldest);
+      void old.then((u) => u && URL.revokeObjectURL(u));
+    }
+    const found = await url;
+    if (!found && urls.get(path) === url) urls.delete(path);
+    return found;
+  };
 }
 
 // ── a zip opened in this browser ─────────────────────────────────────────────
@@ -68,27 +100,13 @@ async function openZip(blob: Blob): Promise<MediaSource> {
   }
   const root = rootOf(names);
   const book = entries.get(`${root}spellbook.json`);
-  const urls = new Map<string, Promise<string | null>>();     // unpacked files, most recently used last
   return {
     kind: 'zip',
     index: { files: relative(names, root), spellbook: book ? await book.getData(new TextWriter()) : null },
-    url(path) {
-      let url = urls.get(path);
-      urls.delete(path);
-      url ??= (async () => {
-        const entry = entries.get(root + path);
-        if (!entry) return null;
-        const type = MIME[path.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream';
-        return URL.createObjectURL(await entry.getData(new BlobWriter(type)));
-      })().catch((e) => { console.warn(`cannot read ${path} from the zip`, e); urls.delete(path); return null; });
-      urls.set(path, url);
-      if (urls.size > 40) {
-        const [oldest, old] = urls.entries().next().value!;
-        urls.delete(oldest);
-        void old.then((u) => u && URL.revokeObjectURL(u));
-      }
-      return url;
-    },
+    url: blobUrls(async (path) => {
+      const type = MIME[path.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream';
+      return (await entries.get(root + path)?.getData(new BlobWriter(type))) ?? null;
+    }),
   };
 }
 

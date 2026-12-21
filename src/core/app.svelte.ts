@@ -3,6 +3,7 @@ import { playSound, stopSound } from './audio';
 import { applyPrefs, buildBackup, download, readBackup } from './backup';
 import { Bluetooth, bleSupport } from './bluetooth';
 import { CoreClient } from './client';
+import { offline } from './offline.svelte';
 import { installZip, loadMedia, removeZip, type MediaSource } from './media';
 import { prefs, setPref } from './prefs.svelte';
 import type {
@@ -127,6 +128,8 @@ class App {
       await this.call('set_diagnostics', prefs.diagnostics);
       await this.call('set_sensitive_pads', Object.keys(prefs.pads).filter((a) => prefs.pads[a] === 'sensitive'));
       this.phase = 'ready';
+      offline.ondone = () => this.say('All sounds and videos are on this device now');
+      offline.start();
       await this.bluetooth.start(hello.ble);
     } catch (e) {
       console.error(e);

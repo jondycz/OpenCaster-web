@@ -44,7 +44,7 @@ If the wand misses your fingers or the trail drifts, press **Calibrate** on the 
 Wand lights, vibration and spell lore are included. Casting sounds, videos and patronuses need OpenCaster's media pack (about 530 MB). Add it in one of two ways:
 
 - **In the browser:** open the pack as a zip in the app, which also links to the download. It stays in your browser and isn't uploaded.
-- **On the server:** put the media files in `./media`, with `spellbook.json` directly inside. Then uncomment `volumes` in the compose file, or add `-v "$PWD/media:/srv/media:ro"` to `docker run`. Everyone who opens the app gets them, and the zip option disappears.
+- **On the server:** put the media files in `./media`, with `spellbook.json` directly inside. Then uncomment `volumes` in the compose file, or add `-v "$PWD/media:/srv/media:ro"` to `docker run`. Everyone who opens the app gets them, and the zip option disappears. The installed app downloads them to the device by itself so they work offline (not on mobile data). In a browser tab, press **Settings → Download for offline use**.
 
 Either one replaces the included spell data, so keep the pack's `spellbook.json` in it.
 

@@ -427,7 +427,7 @@ test('a mounted media folder is used, and then there is no zip option', async ()
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Connect wand' }).first().click();
     await see('is ready: hold all four pads');
-  await page.getByRole('button', { name: 'Skip' }).click();
+    await page.getByRole('button', { name: 'Skip' }).click();
     const sound = page.waitForResponse((r) => /\/media\/.*lumos.*mp3/i.test(r.url()), { timeout: 20_000 });
     await cast('Lumos');
     assert.ok((await sound).ok());
@@ -437,6 +437,73 @@ test('a mounted media folder is used, and then there is no zip option', async ()
     await page.waitForTimeout(500);
     await shot('server-spellbook');
   } finally { await mounted.close(); }
+});
+
+test('mounted media can be downloaded, which the installed app does by itself', async () => {
+  const media = path.join(tmp, 'offline-media'), sound = path.join(media, 'sounds/sfx_lumos_cast_01.mp3');
+  await mkdir(path.dirname(sound), { recursive: true });
+  await writeFile(path.join(media, 'spellbook.json'), SPELLBOOK);
+  await writeFile(sound, wav());
+  process.env.MEDIA_DIR = media;
+  const mounted = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+  delete process.env.MEDIA_DIR;
+  const settings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const kept = () => page.evaluate(async () => (await (await caches.open('opencaster-media-files')).keys()).length);
+  const fetched = [];
+  const watch = (r) => { if (/\.mp3/.test(r.url()) && !r.url().startsWith('blob:')) fetched.push(r.url()); };
+  try {
+    // a browser tab waits for the button
+    await page.goto(mounted.resolvedUrls.local[0]);
+    await ready();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    assert.equal(await kept(), 0);
+    await settings();
+    await page.getByRole('button', { name: /Download for offline use/ }).click();
+    await see('Downloaded to this device');
+    await shot('offline-media');
+    assert.equal(await kept(), 1);
+    // it plays from the copy, without a connection
+    await page.reload();
+    await ready();
+    page.on('request', watch);
+    await context.setOffline(true);
+    await page.reload();
+    await ready();
+    await page.getByRole('button', { name: 'Connect wand' }).first().click();
+    await see('is ready: hold all four pads');
+    await page.getByRole('button', { name: 'Skip' }).click();
+    const played = page.waitForRequest((r) => r.url().startsWith('blob:'), { timeout: 20_000 });
+    await cast('Lumos');
+    await played;
+    assert.deepEqual(fetched, []);
+    await context.setOffline(false);
+    // removing it lasts, also in the installed app
+    await settings();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByRole('button', { name: /Download for offline use/ }).waitFor();
+    await page.addInitScript(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (q) => (q.includes('standalone') ? Object.assign(new EventTarget(), { matches: true, media: q }) : real(q));
+    });
+    await page.reload();
+    await ready();
+    await page.waitForTimeout(1000);
+    assert.equal(await kept(), 0);
+    // the installed app downloads by itself, and again when a file changes
+    await page.evaluate(() => localStorage.removeItem('opencaster.offline_media'));
+    await page.reload();
+    await see('All sounds and videos are on this device now');
+    const before = await page.evaluate(async () => (await (await caches.open('opencaster-media-files')).keys())[0].url);
+    await writeFile(sound, Buffer.concat([wav(), Buffer.alloc(100)]));
+    await page.reload();
+    await see('All sounds and videos are on this device now');
+    assert.equal(await kept(), 1);
+    assert.notEqual(await page.evaluate(async () => (await (await caches.open('opencaster-media-files')).keys())[0].url), before);
+  } finally {
+    page.off('request', watch);
+    await context.setOffline(false);
+    await mounted.close();
+  }
 });
 
 test('the wand test page shows pads and movement, and sends only what is pressed', async () => {

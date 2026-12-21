@@ -34,6 +34,7 @@ addEventListener('fetch', (event) => {
       const cache = await caches.open(MEDIA);
       try {
         const res = await fetch(request);
+        if (res.status >= 500) throw new Error(`HTTP ${res.status}`);     // a proxy whose server is down
         if (res.ok) await cache.put(request.url, res.clone()); else await cache.delete(request.url);
         return res;
       } catch {

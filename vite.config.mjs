@@ -19,8 +19,10 @@ function mediaServer() {
     try {
       const info = await stat(file);
       if (info.isDirectory()) {
-        const list = (await readdir(file, { withFileTypes: true })).filter((e) => !e.name.startsWith('.'))
-          .map((e) => ({ name: e.name, type: e.isDirectory() ? 'directory' : 'file' }));
+        const list = await Promise.all((await readdir(file)).filter((name) => !name.startsWith('.')).map(async (name) => {
+          const s = await stat(path.join(file, name));
+          return { name, type: s.isDirectory() ? 'directory' : 'file', mtime: s.mtime.toUTCString(), ...(s.isFile() && { size: s.size }) };
+        }));
         res.setHeader('content-type', 'application/json');
         return res.end(JSON.stringify(list));
       }

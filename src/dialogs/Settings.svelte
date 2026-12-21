@@ -5,6 +5,7 @@
   import Choices from '../components/Choices.svelte';
   import Dialog from '../components/Dialog.svelte';
   import MediaPicker from '../components/MediaPicker.svelte';
+  import OfflineMedia from '../components/OfflineMedia.svelte';
   import Video from '../components/Video.svelte';
   let preview = $state.raw<string[]>([]);
   let chosen = $state.raw<File[]>([]);
@@ -52,6 +53,7 @@
     <section>
       <h3>Sounds and videos</h3>
       {#if app.mediaKind === 'server'}<p class="dim">Provided by this server's media folder.</p>
+        <OfflineMedia />
       {:else}
         <p class="dim">{app.mediaKind === 'zip' ? 'Playing from the zip kept in this browser.' : "Open the media pack as a zip for casting sounds and videos. It stays in this browser and isn't uploaded."}</p>
         <MediaPicker />
